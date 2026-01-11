@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Catatan Keuangan</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <style>
+    body { 
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; 
+      background-color: white;
+    }
+    .stat-card { border-radius: 25px; padding: 20px; text-align: center; color: white; font-weight: 600; font-size: 24px; }
+    .stat-green { background: #A4D65E; }
+    .stat-red { background: #FF5733; }
+    .stat-blue { background: #0066CC; }
+    .chart-container { border: 3px solid #FFB84D; border-radius: 25px; padding: 20px; background: white; }
+    .transaction-list { border: 3px solid #FFB84D; border-radius: 25px; padding: 20px; background: white; }
+    .btn-export { 
+      background: white; 
+      color: #666; 
+      border: 2px solid #E0E0E0; 
+      border-radius: 15px; 
+      padding: 10px 20px; 
+      font-weight: 600; 
+      text-transform: uppercase; 
+      cursor: pointer; 
+      font-size: 14px;
+      transition: all 0.3s;
+    }
+    .btn-export:hover {
+      background: #f0f0f0;
+      border-color: #FF9933;
+    }
+    .btn-blue { background: #0066CC; color: white; border-radius: 20px; padding: 15px 30px; font-weight: 600; text-transform: uppercase; letter-spacing: 2px; border: none; cursor: pointer; width: 100%; }
+    .input-field { border: 2px solid #E0E0E0; border-radius: 20px; padding: 15px 20px; font-size: 16px; width: 100%; color: #333; }
+    .input-field:focus { outline: none; border-color: #FF9933; }
+    .input-field::placeholder { color: #999; }
+    .label-text { color: #FF9933; font-weight: 300; font-size: 18px; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 1px; }
+    .fab { position: fixed; bottom: 30px; right: 30px; width: 70px; height: 70px; border-radius: 50%; background: linear-gradient(135deg, #FFB84D 0%, #FF9933 100%); color: white; font-size: 40px; display: flex; align-items: center; justify-content: center; box-shadow: 0 10px 30px rgba(255,153,51,0.4); cursor: pointer; transition: all 0.3s; border: none; font-weight: 300; }
+    .fab:hover { transform: scale(1.1); box-shadow: 0 15px 40px rgba(255,153,51,0.6); }
+    .dropdown { background: #666; color: white; border: none; border-radius: 10px; padding: 10px 15px; font-weight: 600; text-transform: uppercase; cursor: pointer; font-size: 14px; }
+  </style>
+</head>
+<body class="bg-white">
+  <div id="app"></div>
+  <script>
+    const categories = ['Pemasukan','Belanja Bulanan','Belanja Harian','Jajan Anak','Jajan','Sadekah','Tagihan','Sisa Simpanan','Hutang','Piutang','Lainnya'];
+    const COLORS = ['#5DADE2','#A4D65E','#F9E79F','#EC7063','#AF7AC5','#48C9B0'];
+    
+    let transactions = [];
+    let showForm = false;
+    let selectedMonth = new Date().toISOString().slice(0,7);
+    let formData = {name:'',amount:'',category:'Belanja Harian'};
+    
+    function loadData() {
+      try {
+        const saved = localStorage.getItem('catatanKeuangan');
+        if(saved) {
+          transactions = JSON.parse(saved);
+        }
+      } catch(e) {
+        console.error('Error loading data:', e);
+        transactions = [];
+      }
+    }
+    
+    function saveData() {
+      try {
+        localStorage.setItem('catatanKeuangan', JSON.stringify(transactions));
+      } catch(e) {
+        console.error('Error saving data:', e);
+        alert('Gagal menyimpan data!');
+      }
+    }
+    
+    function getFilteredTransactions() {
+      return transactions.filter(t => t.date.slice(0,7) === selectedMonth);
+    }
+    
+    function handleExportExcel() {
+      const f = getFilteredTransactions();
+      
+      if(f.length===0) { 
+        alert('Tidak ada data untuk di-export!'); 
+        return; 
+      }
+      
+      try {
+        if(typeof XLSX === 'undefined') {
+          alert('Library Excel belum siap. Refresh halaman dan coba lagi.');
+          return;
+        }
+        
+        const sorted = f.slice().sort((a,b) => new Date(a.date) - new Date(b.date));
+        const data = [];
+        data.push(['No.', 'Tanggal', 'Transaksi', 'Kategori', 'Nominal', 'Saldo']);
+        
+        let balance = 0;
+        sorted.forEach((t, index) => {
+          const date = new Date(t.date).toLocaleDateString('id-ID', {
+            day: '2-digit',
+            month: '2-digit', 
+            year: 'numeric'
+          });
+          const isIncome = (t.category==='Pemasukan'||t.category==='Piutang'||t.category==='Sisa Simpanan');
+          const amount = isIncome ? parseFloat(t.amount) : -parseFloat(t.amount);
+          balance += amount;
+          
+          data.push([
+            index + 1,
+            date,
+            t.name,
+            t.category,
+            amount,
+            balance
+          ]);
+        });
+        
+        const wb = XLSX.utils.book_new();
+        const ws = XLSX.utils.aoa_to_sheet(data);
+        
+        ws['!cols'] = [
+          {wch: 5},
+          {wch: 12},
+          {wch: 30},
+          {wch: 18},
+          {wch: 15},
+          {wch: 15}
+        ];
+        
+        XLSX.utils.book_append_sheet(wb, ws, 'Transaksi');
+        
+        const monthName = formatMonthYear(selectedMonth).replace(' ', '_');
+        XLSX.writeFile(wb, 'Keuangan_' + monthName + '.xlsx');
+      } catch(error) {
+        console.error('Export error:', error);
+        alert('Gagal export: ' + error.message);
+      }
+    }
+    
+    function getStats() {
+      const f = getFilteredTransactions();
+      const inc = f.filter(t => t.category==='Pemasukan'||t.category==='Piutang'||t.category==='Sisa Simpanan').reduce((s,t) => s+parseFloat(t.amount), 0);
+      const exp = f.filter(t => t.category!=='Pemasukan'&&t.category!=='Piutang'&&t.category!=='Sisa Simpanan').reduce((s,t) => s+parseFloat(t.amount), 0);
+      return {income:inc, expenses:exp, balance:inc-exp};
+    }
+    
+    function getChartData() {
+      const f = getFilteredTransactions();
+      const e = {};
+      f.filter(t => t.category!=='Pemasukan'&&t.category!=='Piutang'&&t.category!=='Sisa Simpanan').forEach(t => { 
+        e[t.category] = (e[t.category]||0) + parseFloat(t.amount); 
+      });
+      return Object.entries(e).map(([n,v]) => ({name:n,value:v}));
+    }
+    
+    function formatCurrency(a) {
+      return 'IDR ' + new Intl.NumberFormat('id-ID',{minimumFractionDigits:0}).format(a);
+    }
+    
+    function formatDate(d) {
+      const dt = new Date(d);
+      return dt.toLocaleDateString('id-ID',{day:'2-digit',month:'2-digit',year:'numeric'}) + ' ' + dt.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'}) + ' WIB';
+    }
+    
+    function handleSubmit() {
+      if(!formData.name||!formData.amount) {
+        alert('Nama transaksi dan nominal harus diisi!');
+        return;
+      }
+      
+      const newT = {
+        id: Date.now().toString(),
+        name: formData.name,
+        amount: parseFloat(formData.amount),
+        category: formData.category,
+        date: new Date().toISOString()
+      };
+      
+      transactions.unshift(newT);
+      saveData();
+      
+      formData = {name:'',amount:'',category:'Belanja Harian'};
+      showForm = false;
+      render();
+    }
+    
+    function deleteTransaction(id) {
+      if(confirm('Hapus transaksi ini?')) {
+        transactions = transactions.filter(t => t.id !== id);
+        saveData();
+        render();
+      }
+    }
+    
+    function renderChart() {
+      const cd = getChartData();
+      if(cd.length===0) return;
+      
+      setTimeout(() => {
+        const c = document.getElementById('expenseChart');
+        if(!c) return;
+        const ctx = c.getContext('2d');
+        if(window.myChart) window.myChart.destroy();
+        const total = cd.reduce((s,d)=>s+d.value,0);
+        
+        window.myChart = new Chart(ctx, {
+          type:'pie',
+          data:{
+            labels:cd.map(d=>d.name),
+            datasets:[{data:cd.map(d=>d.value),backgroundColor:COLORS}]
+          },
+          options:{
+            responsive:true,
+            maintainAspectRatio:true,
+            plugins:{
+              legend:{
+                position:'bottom',
+                labels:{
+                  font:{size:12},
+                  generateLabels:ch=>{
+                    return cd.map((d,i)=>{
+                      const p=((d.value/total)*100).toFixed(1);
+                      return {text:d.name+' - '+p+'%',fillStyle:COLORS[i],hidden:false,index:i};
+                    });
+                  }
+                }
+              },
+              tooltip:{callbacks:{label:c=>c.label+': '+formatCurrency(c.parsed)}}
+            }
+          }
+        });
+      }, 100);
+    }
+    
+    function getAvailableMonths() {
+      const m = new Set();
+      transactions.forEach(t => m.add(t.date.slice(0,7)));
+      const s = Array.from(m).sort().reverse();
+      if(s.length===0) s.push(new Date().toISOString().slice(0,7));
+      return s;
+    }
+    
+    function formatMonthYear(m) {
+      return new Date(m+'-01').toLocaleDateString('id-ID',{month:'long',year:'numeric'});
+    }
+    
+    function render() {
+      const stats = getStats();
+      const cd = getChartData();
+      const months = getAvailableMonths();
+      const filtered = getFilteredTransactions();
+      
+      let h = '<div class="max-w-4xl mx-auto p-4">';
+      
+      h += '<div class="flex items-center justify-center mb-6 pt-4">';
+      h += '<img src="https://i.pinimg.com/736x/82/d5/66/82d56665d8353eb9b33269d06a7b21be.jpg" alt="Catatan Keuangan" style="max-width:250px">';
+      h += '</div>';
+      
+      h += '<div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">';
+      h += '<div><div style="color:#999;font-size:14px;font-weight:300;text-align:center;margin-bottom:8px;letter-spacing:1px">PEMASUKAN</div>';
+      h += '<div class="stat-card stat-green">'+formatCurrency(stats.income)+'</div></div>';
+      h += '<div><div style="color:#999;font-size:14px;font-weight:300;text-align:center;margin-bottom:8px;letter-spacing:1px">PENGELUARAN</div>';
+      h += '<div class="stat-card stat-red">'+formatCurrency(stats.expenses)+'</div></div>';
+      h += '<div><div style="color:#999;font-size:14px;font-weight:300;text-align:center;margin-bottom:8px;letter-spacing:1px">SALDO</div>';
+      h += '<div class="stat-card stat-blue">'+formatCurrency(stats.balance)+'</div></div>';
+      h += '</div>';
+      
+      h += '<div class="chart-container mb-6">';
+      h += '<div class="flex justify-between items-start mb-4">';
+      h += '<div style="font-size:18px;font-weight:600;color:#666">DATA BULANAN</div>';
+      h += '<div>';
+      h += '<select class="dropdown mb-2" onchange="selectedMonth=this.value;render()">';
+      months.forEach(m => {
+        h += '<option value="'+m+'"'+(m===selectedMonth?' selected':'')+'>'+formatMonthYear(m).toUpperCase()+'</option>';
+      });
+      h += '</select>';
+      h += '<button onclick="handleExportExcel()" class="btn-export block w-full mt-2">EXPORT EXCEL</button>';
+      h += '</div>';
+      h += '</div>';
+      
+      if(cd.length > 0) {
+        h += '<div class="flex items-center gap-4">';
+        h += '<div style="flex:0 0 250px"><canvas id="expenseChart" style="max-height:250px"></canvas></div>';
+        h += '<div class="flex-1 text-right">';
+        h += '<div style="color:#999;font-size:14px">'+new Date().toLocaleDateString('id-ID',{day:'2-digit',month:'2-digit',year:'numeric'})+'</div>';
+        h += '<div style="color:#999;font-size:14px">'+new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'})+' WIB</div>';
+        h += '</div>';
+        h += '</div>';
+      } else {
+        h += '<p class="text-center text-gray-500 py-8">Belum ada data pengeluaran bulan ini</p>';
+      }
+      h += '</div>';
+      
+      h += '<div class="transaction-list mb-20">';
+      if(filtered.length === 0) {
+        h += '<p class="text-center text-gray-500 py-8">Belum ada transaksi bulan ini</p>';
+      } else {
+        filtered.slice(0,50).forEach(t => {
+          const isInc = (t.category==='Pemasukan'||t.category==='Piutang'||t.category==='Sisa Simpanan');
+          h += '<div class="flex items-center justify-between py-3 border-b border-gray-200">';
+          h += '<div class="flex-1">';
+          h += '<div style="font-size:12px;color:#999">'+formatDate(t.date)+'</div>';
+          h += '<div style="font-weight:600;color:'+(isInc?'#10b981':'#ef4444')+';margin-top:2px;font-size:14px">'+t.category.toUpperCase()+'</div>';
+          h += '<div style="color:#666;font-size:14px;margin-top:2px">'+t.name+'</div>';
+          h += '</div>';
+          h += '<div class="flex items-center gap-2">';
+          h += '<div style="font-weight:700;font-size:18px;color:'+(isInc?'#10b981':'#ef4444')+'">Rp '+new Intl.NumberFormat('id-ID').format(t.amount)+'</div>';
+          h += '<button onclick="deleteTransaction(\''+t.id+'\')" style="background:#ff4444;color:white;border:none;border-radius:8px;padding:6px 12px;font-size:12px;cursor:pointer;font-weight:600">HAPUS</button>';
+          h += '</div>';
+          h += '</div>';
+        });
+      }
+      h += '</div>';
+      
+      h += '<button onclick="showForm=true;render()" class="fab">+</button>';
+      
+      if(showForm) {
+        h += '<div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50" onclick="if(event.target===this){showForm=false;render();}">';
+        h += '<div class="bg-white rounded-3xl p-6 w-full max-w-md" onclick="event.stopPropagation()">';
+        h += '<div class="flex justify-between items-center mb-6">';
+        h += '<div class="text-xl font-bold text-gray-800">Tambah Transaksi</div>';
+        h += '<button onclick="showForm=false;render()" class="text-2xl text-gray-500">×</button>';
+        h += '</div>';
+        h += '<div class="mb-4"><label class="label-text">NOMINAL</label>';
+        h += '<input type="number" id="amountInput" class="input-field" placeholder="JUMLAH UANG" value="'+formData.amount+'" oninput="formData.amount=this.value"></div>';
+        h += '<div class="mb-4"><label class="label-text">KATEGORI</label>';
+        h += '<select id="categoryInput" class="input-field" onchange="formData.category=this.value">';
+        categories.forEach(cat => {
+          h += '<option value="'+cat+'"'+(formData.category===cat?' selected':'')+'>'+cat.toUpperCase()+'</option>';
+        });
+        h += '</select></div>';
+        h += '<div class="mb-4"><label class="label-text">DESKRIPSI</label>';
+        h += '<input type="text" id="nameInput" class="input-field" placeholder="Deskripsi transaksi" value="'+formData.name+'" oninput="formData.name=this.value"></div>';
+        h += '<button onclick="handleSubmit()" class="btn-blue">MASUKAN</button>';
+        h += '</div></div>';
+      }
+      
+      h += '</div>';
+      
+      document.getElementById('app').innerHTML = h;
+      renderChart();
+    }
+    
+    loadData();
+    render();
+  </script>
+</body>
+</html>
